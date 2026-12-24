@@ -323,7 +323,7 @@ function statusStrip(d) {
     const target = (m.next || m.waiting || {}).date;
     let body;
     if (actual != null) {
-      body = `<div class="big">${jd(actual)}</div><div>Jodi ${row ? resultPill(row) : ""}${row && row.late ? ' <span class="pill bad" title="Result time ke baad lock hui, isliye record me nahi gini">LATE · gini nahi</span>' : ""}</div>
+      body = `<div class="big">${jd(actual)}</div><div>${row ? `Jodi ${resultPill(row)}` : `<span class="muted small">${esc(engineName())} ki list tab bani nahi thi</span>`}${row && row.late ? ' <span class="pill bad" title="Result time ke baad lock hui, isliye record me nahi gini">LATE · gini nahi</span>' : ""}</div>
         ${row ? `<div class="small">Andar ${row.andar_hit ? "✔" : "✘"} (${row.andar.join("·")}) · Bahar ${row.bahar_hit ? "✔" : "✘"} (${row.bahar.join("·")})</div>
         <div class="muted small">Locked top-10: ${row.top10.map(jd).join(" ")}</div>` : ""}`;
     } else if (m.next && target === today) {
@@ -332,6 +332,7 @@ function statusStrip(d) {
         <div class="small">Andar: <b>${digitsOf(m.next).andar.map(([d]) => d).join(" · ")}</b> · Bahar: <b>${digitsOf(m.next).bahar.map(([d]) => d).join(" · ")}</b></div>`;
     } else if (m.waiting && target === today) {
       body = `<div class="big">⏳</div><div>~${esc(m.result_time)} IST</div>
+        ${m.draft ? `<div class="small">Kacchi list: <b class="mono">${m.draft.top10.map(([v]) => jd(v)).join(" ")}</b></div>` : ""}
         <div class="muted small">Prediction ${m.waiting.for.length ? esc(m.waiting.for.join(", ")) + " ke result ke baad" : "jaldi"} lock hogi</div>`;
     } else if (target && target < today) {   // after midnight, and last night's result is still to come
       body = `<div class="big">⏳</div><div>Kal ka result aana baaki</div>
