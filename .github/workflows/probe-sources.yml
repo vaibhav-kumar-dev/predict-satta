@@ -22,3 +22,4 @@ jobs:
           cache: pip
       - run: pip install -q -r requirements.txt
       - run: python tools/probe_sources.py
+      - run: python tools/probe_sources.py --dump

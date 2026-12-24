@@ -4,11 +4,13 @@ Opens each site's known Faridabad chart and home page, collects the links that n
 market, adds a few guessed URLs, reads every chart found and compares it with data/results.csv.
 Nothing is written: a good source is then added by hand to satta/config.py.
 
-    python tools/probe_sources.py [year]
+    python tools/probe_sources.py [year]     look for charts
+    python tools/probe_sources.py --dump     print every value the known charts show since 2021
 """
 
 from __future__ import annotations
 
+import calendar
 import datetime as dt
 import re
 import sys
@@ -34,7 +36,36 @@ NAMES = {
 WORDS = {"disawar": r"d[ie]s+h?aw[ae]r", "ghaziabad": r"g(h)?azi(y)?abad", "gali": r"\bgali\b"}
 
 
+# charts found so far: site -> market -> name in its URL
+KNOWN = {
+    "satta-company": {"faridabad": "faridabad", "disawar": "desawar", "ghaziabad": "ghaziabad", "gali": "gali"},
+    "sattacom": {"faridabad": "faridabad", "disawar": "desawar", "gali": "gali"},
+    "satta-xpress": {"faridabad": "faridabad", "disawar": "desawar", "ghaziabad": "ghaziabad", "gali": "gali"},
+}
+
+
+def dump() -> None:
+    """One line per site, market and year: MMDDVV for every value ('*' = shown before its result time)."""
+    now, session = config.now_ist(), requests.Session()
+    pages = [(site, m, year, urljoin(SITES[site][0], SITES[site][1].format(name=name, year=year)))
+             for site, names in KNOWN.items() for m, name in names.items()
+             for year in range(config.HISTORY_START.year, now.year + 1)]
+    monthly = config.DEFAULT_SOURCES[0]
+    pages += [(monthly["id"], None, (y, mo), monthly["url"].format(year=y, mm=f"{mo:02d}", m=mo, month_name=calendar.month_name[mo]))
+              for y, mo in scraper._months_between(config.HISTORY_START, now.date())]
+    for site, market, when, url in pages:
+        html, state = scraper._get(url, session, tries=2)
+        year, month = when if isinstance(when, tuple) else (when, None)
+        got = scraper.parse_html(html, year=year, month=month, market=market) if html else []
+        for m in ([market] if market else config.MARKET_KEYS):
+            vals = sorted((d, v) for k, d, v in got if k == m and d.year == year and (month is None or d.month == month))
+            print(f"DUMP|{site}|{m}|{year}|{state}|" + " ".join(
+                f"{d:%m%d}{v:02d}" + ("*" if now < config.result_datetime(m, d) else "") for d, v in vals), flush=True)
+
+
 def main() -> None:
+    if "--dump" in sys.argv:
+        return dump()
     year = int(sys.argv[1]) if len(sys.argv) > 1 else config.now_ist().year
     table, now, session = storage.load_table(), config.now_ist(), requests.Session()
     for site, (root, pattern) in SITES.items():
