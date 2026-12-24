@@ -182,7 +182,15 @@ table.box5 td.got { background: color-mix(in srgb, var(--good) 30%, transparent)
 .ok { color: var(--good); font-weight: 700; }
 .no { color: var(--bad); }
 /* journey: the next draws and the day-by-day table */
-.next-grid { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.next-grid { columns: 380px 2; column-gap: 12px; }           /* the locked market is tall, the drafts are short */
+.next-grid > .box { break-inside: avoid; margin-bottom: 12px; }
+.week-grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
+.week-grid h3 { margin: 0; }
+.tight th, .tight td { padding-left: 3px; padding-right: 3px; }
+.pick { gap: 8px; margin: 0 0 12px; }
+.pick button { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); border-radius: 999px; padding: 5px 12px; cursor: pointer; font: inherit; font-size: 13px; }
+.pick button.active { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.pick .gap { width: 12px; }
 .next-row { padding: 8px 0; border-top: 1px solid var(--line); }
 .nums { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin: 4px 0; font-size: 14px; text-align: center; }
 .nums span { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 0; }

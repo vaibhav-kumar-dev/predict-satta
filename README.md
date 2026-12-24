@@ -7,7 +7,7 @@ milata hai ki sahi tha ya galat, galti ka reason likhta hai aur apne models ko
 khud sudharta hai. Aapko kuch feed nahi karna.
 
 **Live site:** https://vaibhav-kumar-dev.github.io/predict-satta/web/ — upar **Engine** switch
-(4.0, Pattern Engine, Engine 5, Engine 6) aur **Journey** tab (sab engine ek saath).
+(4.0, Pattern Engine, Engine 5, Engine 6) aur **Journey** tab (sab engine ek saath, aur agle 7 din ki lists).
 
 > **Seedhi baat:** agar numbers sach me random hain to koi bhi formula unhe
 > pakka predict nahi kar sakta. Isliye tool har din apni asli accuracy random
@@ -47,6 +47,7 @@ Update Karo" button dabane se turant cycle chalta hai.
 | `python -m satta theorems` | Statistical findings (pattern hai ya random) |
 | `python -m satta verify` | Har locked prediction ka hash proof check |
 | `python -m satta pattern` / `engine5` / `engine6` | Upgraded engines ka ek cycle (alag files, 4.0 par asar nahi) |
+| `python -m satta engine6 --future-test` | Agle 7 din wali lists ka 5 saal ka test (~1 minute) |
 | `python -m satta journey` | Sab engine ek saath: agli lists, live record, din-ba-din (`data/journey.json`) |
 | `python -m satta sync --full` | Saara data dobara download |
 | `python -m satta import file.csv` | Backup: agar websites band hon to CSV se data (`date,market,value`) |
@@ -288,6 +289,23 @@ alag step (`python -m satta engine6`); 4.0, P-1.0 aur 5.0 par koi asar nahi.
 - **Seedhi baat:** Top-10 phir bhi ~85% din MISS hai. Live record 24 Dec 2026 se shuru; asli imtihaan wahi hai.
 - **Kacchi list:** jis market ki list abhi lock nahi hui, uske liye ab tak ke data se list dikhti hai (test:
   Top-10 14.9%, Top-25 34.0%). Record me nahi gini jaati, lock hone par pakki list aa jaati hai.
+- **Agle 7 din** (`satta/crowd/future.py`, Journey tab): 2+ din aage ek din pehle ka number pata nahi hota, isliye
+  wahi model sirf un 115 patterns ke saath chalta hai jo batate hain ki kaun sa number kab aaya. Har result ke
+  baad us market ke agle 7 din ki lists hash ke saath `data/engine6/future.jsonl` me band hoti hain (baad me
+  badalti nahi) aur result aane par ginti hoti hai: kitne din pehle bani list kitni baar sahi.
+
+  | List kab bani (same 8,048 draws) | Top-10 | Top-25 | naye 309 result: Top-10 / Top-25 |
+  |---|---|---|---|
+  | LOCKED (result se theek pehle) | 15.1% | 35.3% | 14.9% / 35.9% |
+  | 2 din pehle | 13.4% | 31.4% | 11.3% / 30.7% |
+  | 3 din pehle | 13.3% | 31.2% | 11.7% / 29.4% |
+  | 4 din pehle | 12.8% | 30.9% | 11.0% / 30.1% |
+  | 5 din pehle | 12.7% | 31.0% | 10.7% / 28.5% |
+  | 6 din pehle | 12.8% | 30.9% | 10.7% / 27.8% |
+  | 7 din pehle | 12.8% | 30.6% | 10.7% / 27.2% |
+
+  Test me beech ke saare result chhupaye jaate hain; list wahi nikli jo sirf us din tak ke data se banti hai
+  (farak 0). Wahi test 18 random data sets par: 10.0% / 25.1%.
 - **Test karke chhode:** weekday / tareekh, digit followers, paas wale numbers ka gap, parivar ki lambi yaad,
   LightGBM trees, do patterns ka mel, Engine 5 ke saath mixture — kisi se score nahi badha.
 
@@ -402,7 +420,7 @@ satta/
     theorems.py    statistical findings
     stats.py       binomial / chi-square / normal
   pattern/         Pattern Engine P-1.0 aur Engine 5
-  crowd/           Engine 6
+  crowd/           Engine 6 (engine.py, report.py, service.py; future.py = agle 7 din)
 web/               dashboard
 tests/             pytest
 ```

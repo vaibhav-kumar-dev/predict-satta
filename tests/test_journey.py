@@ -59,8 +59,19 @@ def test_next_lists_side_by_side(engines):
     assert gali["waiting_for"] == ["Faridabad", "Ghaziabad"] and gali["common"] == []
 
 
+def test_future_lists_start_after_the_next_draw(data_dir):
+    far = lambda *dates: [{"date": d, "ahead": 2, "top25": list(range(25))} for d in dates]
+    publish("engine6", {"faridabad": {"next": listed("2026-12-24", range(10)), "live": {"rows": []}},
+                        "gali": {"next": listed("2026-12-30", range(10)), "live": {"rows": []}}},
+            future={"week": {"faridabad": far("2026-12-24", "2026-12-25", "2026-12-26"), "gali": far("2026-12-29")}, "test": {"draws": 9}, "record": {}})
+    fut = journey.build(NOW)["future"]
+    assert [x["date"] for x in fut["week"]["faridabad"]] == ["2026-12-25", "2026-12-26"]
+    assert "gali" not in fut["week"] and fut["test"] == {"draws": 9}
+
+
 def test_live_record_counts_only_lists_locked_in_time(engines):
     by = {e["kind"]: e for e in engines["engines"]}
+    assert engines["future"] is None                                            # an Engine 6 without lists for the week ahead
     assert set(by) == {"main", "pattern", "engine6"}                            # engine5 has published nothing
     assert (by["main"]["live"]["n"], by["main"]["live"]["top10"]) == (2, 1)     # the late one and the pending one do not count
     assert (by["engine6"]["live"]["n"], by["engine6"]["live"]["top10"]) == (1, 0)   # its test results do not count either

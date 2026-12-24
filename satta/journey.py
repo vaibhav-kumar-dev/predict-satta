@@ -1,7 +1,7 @@
 """The journey: all engines side by side, before and after each result.
 
-What every engine says about the next draw of each market, what each one said before and what
-came, how the engines got better, and which mistakes were found and fixed. Reads only the files
+What every engine says about the next draw of each market, Engine 6's lists for the week after it,
+what each one said before and what came, how the engines got better, and which mistakes were found and fixed. Reads only the files
 the engines publish (data/**/dashboard.json) and writes data/journey.json; it predicts nothing,
 so a failure here cannot touch an engine.
 """
@@ -135,16 +135,28 @@ def _next(dashes: dict[str, dict]) -> list[dict]:
     return sorted(out, key=lambda r: r["result_time"])
 
 
+def _future(dash: dict | None, upcoming: list[dict]) -> dict | None:
+    """Engine 6's lists for the days after each market's next draw, with their test and live record."""
+    fut = (dash or {}).get("future")
+    if not fut:
+        return None
+    after = {n["market"]: n["date"] for n in upcoming}
+    week = {m: [x for x in fut["week"].get(m, []) if x["date"] > date] for m, date in after.items()}
+    return {**fut, "week": {m: lists for m, lists in week.items() if lists}}
+
+
 def build(now: dt.datetime | None = None) -> dict:
     now = now or config.now_ist()
     dashes = {k: d for k, d in ((k, _load(folder)) for k, (folder, _, _) in ENGINES.items()) if d and d.get("markets")}
     waiting = ((dashes.get("main") or {}).get("sync") or {}).get("waiting_confirmation") or {}
+    upcoming = _next(dashes)
     out = {
         "generated_at": now.astimezone(config.IST).isoformat(timespec="seconds"),
         "engines": [{"kind": k, "name": name, "idea": idea, "since": min((r["date"] for _, r in _live_rows(dashes[k])), default=None),
                      "tested": _tested(dashes[k]), "live": _live(dashes[k])}
                     for k, (_, name, idea) in ENGINES.items() if k in dashes],
-        "next": _next(dashes), "common_test": COMMON_TEST,
+        "next": upcoming, "common_test": COMMON_TEST,
+        "future": _future(dashes.get("engine6"), upcoming),
         "days": _days(dashes),
         "unconfirmed": [{"market": key.split("|")[0], "date": key.split("|")[1], "value": v["value"], "seen": v["first_seen"]}
                         for key, v in sorted(waiting.items())],

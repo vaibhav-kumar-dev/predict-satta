@@ -23,7 +23,7 @@ function crowdIntro(d) {
     </ul>
     <div class="table-wrap"><table><thead><tr><th>Same ${c.n.toLocaleString("en-IN")} result (2021–26, bina future dekhe)</th><th class="num">Engine 4.0</th><th class="num">Engine 6</th></tr></thead>
       <tbody>${row("top10", "Jodi Top-10 (random 10%)")}${row("andar5", "Andar top-5 (random 50%)")}${row("bahar5", "Bahar top-5 (random 50%)")}</tbody></table></div>
-    <p class="muted small">Baaki engines par koi asar nahi: apni locked predictions, apna HIT/MISS record, apni files (data/engine6/). Patterns ka saboot: "Learning" tab. Sab engine ek saath: "Journey" tab.</p></div>`;
+    <p class="muted small">Baaki engines par koi asar nahi: apni locked predictions, apna HIT/MISS record, apni files (data/engine6/). Patterns ka saboot: "Learning" tab. Agle 7 din ki lists aur sab engine ek saath: "Journey" tab.</p></div>`;
 }
 
 const reasons = (c) => `${c.up.map(esc).join("; ") || "–"}${c.down.length ? `<br><span class="muted">neeche: ${c.down.map(esc).join("; ")}</span>` : ""}`;
@@ -109,8 +109,52 @@ function journeyNext(j) {
     <p class="muted small">Common hone se chance khaas nahi badhta: test me chaaron engine wala number ${pct(j.common_test.all4, 2)} baar aaya, Engine 6 ka number jo Engine 5 me nahi tha ${pct(j.common_test.six_not_five, 2)}, random ${pct(j.common_test.random, 0)}.</p></div>`;
 }
 
+const hitCell = (hits, n) => (n ? `<b>${pct(hits / n)}</b> <small class="muted">${hits}/${n}</small>` : '<span class="muted">abhi shuru</span>');
+const weekDay = (iso) => new Date(`${iso}T12:00:00Z`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+
+// Engine 6's lists for the days after each market's next draw, how far they can be trusted, and what became of them.
+function renderFuture() {
+  const j = state.journey, f = j.future, box = $("#journeyFuture");
+  if (!f || !Object.keys(f.week).length) { box.innerHTML = ""; return; }
+  const markets = j.next.filter((n) => f.week[n.market]);
+  const mk = (markets.find((n) => n.market === state.futureMarket) || markets.find((n) => n.market === state.dash.primary) || markets[0]).market;
+  const size = state.futureSize || 10, lists = f.week[mk], t = f.test, r = f.record;
+  const tops = lists.map((l) => l.top25.slice(0, size));
+  const always = new Set(lists.length > 1 ? tops[0].filter((v) => tops.every((x) => x.includes(v))) : []);
+  const day = (l, i) => `<div class="box"><div class="row" style="justify-content:space-between"><h3>${esc(weekDay(l.date))}</h3>
+      <span class="muted small" title="Bani: ${esc(fmtTime(l.created_at))} · SHA-256 ${esc(l.hash)}">test me ${pct((t.by_ahead[l.ahead] || {})[`top${size}`])}</span></div>
+    <div class="nums mono">${tops[i].map((v) => `<span class="${always.has(v) ? "both" : ""}">${jd(v)}</span>`).join("")}</div>
+    <div class="muted small">Andar <b>${l.andar.join(" ")}</b> · Bahar <b>${l.bahar.join(" ")}</b></div></div>`;
+  const range = (key) => { const v = Object.values(t.by_ahead).map((x) => x[key]); return `${(Math.min(...v) * 100).toFixed(1)}–${pct(Math.max(...v))}`; };
+  const e6 = (j.engines.find((e) => e.kind === "engine6") || {}).live || { n: 0 };
+  const live = (hits, k) => `<td class="num">${k ? hitCell(hits, k) : '<span class="muted">–</span>'}</td>`;
+  const trust = (name, test, l) => `<tr><td>${name}</td><td class="num"><b>${pct(test.top10)}</b></td><td class="num"><b>${pct(test.top25)}</b></td>${live(l.top10, l.n)}${live(l.top25, l.n)}</tr>`;
+  const starts = Object.values(f.week).flat().map((l) => l.date).sort()[0];
+  const far = Object.keys(t.by_ahead).sort((a, b) => a - b), names = Object.fromEntries(j.next.map((n) => [n.market, n.name]));
+  const final = Object.fromEntries(j.days.filter((d) => d.by.engine6 && !d.by.engine6.test).map((d) => [`${d.date}|${d.market}`, d.by.engine6.rank]));
+  const rank = (v) => `<td class="num">${v == null ? '<span class="muted">–</span>' : v <= 10 ? `<span class="pill good">${v}</span>` : v <= 25 ? `<b>${v}</b>` : `<span class="muted">${v}</span>`}</td>`;
+  box.innerHTML = `<div class="card"><h2>Agle 7 din: Engine 6 ki future predictions</h2>
+    <p class="muted small">Har market ka result aate hi uske agle 7 din ki nayi lists banti hain. Abhi sab dino ke paas ek hi jaankari hai, isliye lists milti-julti hain (rangeen dabbe = har din ki list me); naye result ke saath badlengi. Us din ki pakki list result se pehle LOCKED hogi, upar wale hisse me.</p>
+    <div class="row pick">${markets.map((n) => `<button data-market="${esc(n.market)}" class="${n.market === mk ? "active" : ""}">${esc(n.name)}</button>`).join("")}
+      <span class="gap"></span>${[10, 25].map((k) => `<button data-size="${k}" class="${k === size ? "active" : ""}">Top-${k}</button>`).join("")}</div>
+    <div class="week-grid">${lists.map(day).join("")}</div>
+    <h3>Kitna bharosa? Jitna pehle bani, utni kamzor</h3>
+    <div class="table-wrap"><table class="tight"><thead><tr><th>List kab bani</th>${["Test", "Live"].flatMap((x) => ["Top-10", "Top-25"].map((y) => `<th class="num">${x} <span class="nowrap">${y}</span></th>`)).join("")}</tr></thead>
+      <tbody>${trust("Aakhri list (LOCKED)", t.locked, e6)}${far.map((k) => trust(`${esc(k)} din pehle`, t.by_ahead[k], r.by_ahead[k] || { n: 0 })).join("")}
+      <tr class="muted"><td>Random</td><td class="num">10%</td><td class="num">25%</td><td class="num">10%</td><td class="num">25%</td></tr></tbody></table></div>
+    <p class="muted small">Test: 2021–26 ke ${t.draws.toLocaleString("en-IN")} result, beech ke saare result chhupa kar. Inme se ${t.new_draws} naye result (6 Oct ke baad) engine banate waqt dekhe nahi gaye the; un par 2-7 din pehle wali lists: Top-10 ${range("new10")}, Top-25 ${range("new25")}.${r.days.length ? "" : ` Live ginti ${esc(dayName(starts))} ke result se shuru hogi.`}</p>
+    ${r.days.length ? `<h3>Har result ka safar: list me uska rank, 7 din pehle se aakhir tak</h3>
+    <div class="table-wrap"><table><thead><tr><th>Date</th><th>Market</th><th class="num">Result</th>${far.slice().reverse().map((k) => `<th class="num">${esc(k)} din</th>`).join("")}<th class="num">LOCKED</th></tr></thead>
+      <tbody>${r.days.slice(0, 40).map((d) => `<tr><td class="nowrap">${esc(dayName(d.date))}</td><td>${esc(names[d.market] || d.market)}</td><td class="num"><b>${jd(d.actual)}</b></td>${far.slice().reverse().map((k) => rank(d.ranks[k])).join("")}${rank(final[`${d.date}|${d.market}`])}</tr>`).join("")}</tbody></table></div>
+    <p class="muted small">Hara = Top-10 me, mota = Top-25 me.</p>` : ""}</div>`;
+  box.querySelectorAll(".pick button").forEach((b) => b.addEventListener("click", () => {
+    if (b.dataset.market) state.futureMarket = b.dataset.market; else state.futureSize = Number(b.dataset.size);
+    renderFuture();
+  }));
+}
+
 function journeyRecord(j) {
-  const cell = (hits, n) => (n ? `<b>${pct(hits / n)}</b> <small class="muted">${hits}/${n}</small>` : '<span class="muted">abhi shuru</span>');
+  const cell = hitCell;
   const by = Object.fromEntries(j.engines.map((e) => [e.kind, e]));
   const kinds = KINDS.filter((k) => by[k]);
   const test6 = j.days.filter((d) => d.by.engine6 && d.by.engine6.test).map((d) => d.by.engine6);
@@ -172,7 +216,7 @@ function journeyDays(j) {
 function renderJourney() {
   const j = state.journey, box = $("#tab-journey");
   if (!j) { box.innerHTML = '<div class="card"><h2>Journey</h2><p class="muted">Journey ka data watcher ke agle round (10 min) me banega.</p></div>'; return; }
-  box.innerHTML = journeyNext(j) + journeyRecord(j) + journeyDays(j) + `
+  box.innerHTML = journeyNext(j) + '<div id="journeyFuture"></div>' + journeyRecord(j) + journeyDays(j) + `
     <div class="card"><h2>Galtiyan jo mili aur theek hui</h2>
       <div class="table-wrap"><table><thead><tr><th>Kab</th><th>Kya galat tha</th><th>Kyun hua</th><th>Kya theek kiya</th></tr></thead>
         <tbody>${j.mistakes.map((x) => `<tr><td class="nowrap">${esc(dayName(x.date))}</td><td class="small">${esc(x.what)}</td><td class="small">${esc(x.why)}</td><td class="small">${esc(x.fix)}</td></tr>`).join("")}</tbody></table></div></div>`;
@@ -191,6 +235,7 @@ function renderJourney() {
   } else {
     $("#trend").innerHTML = '<p class="muted">Chart ke liye abhi data kam hai.</p>';
   }
+  renderFuture();
   $("#journeySel").addEventListener("change", (e) => { state.journeyMarket = e.target.value; renderJourney(); });
   if ($("#journeyMore")) $("#journeyMore").addEventListener("click", () => { state.journeyAll = true; renderJourney(); });
   tickCountdown();

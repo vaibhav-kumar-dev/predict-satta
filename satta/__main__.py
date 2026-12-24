@@ -156,6 +156,14 @@ def cmd_pattern(a):
 def cmd_engine6(a):
     from .crowd import service as crowd
 
+    if a.future_test:
+        t = crowd.future.run_test(crowd.CrowdEngine(storage.load_table()))
+        print(f"{t['draws']} results; list kitne din pehle bani -> Top-10 / Top-25 / Andar-5 / Bahar-5 "
+              f"(brackets: {t['new_draws']} naye results)")
+        for name, r in (("locked", t["locked"]), *t["by_ahead"].items()):
+            print(f"  {name:>6}  {_pct(r['top10'])} ({_pct(r['new10'])})  {_pct(r['top25'])} ({_pct(r['new25'])})  "
+                  f"{_pct(r['andar5'])}  {_pct(r['bahar5'])}")
+        return
     _print_engine("Engine 6", crowd.cycle(lock_new=not a.no_lock))
 
 
@@ -171,11 +179,18 @@ def cmd_journey(a):
 
 
 def cmd_verify(a):
-    preds = storage.load_predictions()
-    bad = [p for p in preds if not storage.verify_prediction(p)]
-    print(f"{len(preds)} locked predictions, {len(preds) - len(bad)} verified, {len(bad)} tampered")
-    for p in bad:
-        print("  TAMPERED:", p["market"], p["date"])
+    from .crowd import future
+    from .crowd import service as crowd
+    from .pattern import service as pattern
+
+    upgraded = (("Pattern Engine", pattern.PATTERN), ("Engine 5", pattern.ENGINE_5), ("Engine 6", crowd.ENGINE_6))
+    for name, preds, ok in (("Engine 4.0", storage.load_predictions(), storage.verify_prediction),
+                            *((n, pattern.load_predictions(fl), pattern.verify) for n, fl in upgraded),
+                            ("Engine 6, agle 7 din", future.load(), future.verify)):
+        bad = [p for p in preds if not ok(p)]
+        print(f"{name}: {len(preds)} locked predictions, {len(preds) - len(bad)} verified, {len(bad)} tampered")
+        for p in bad:
+            print("  TAMPERED:", p["market"], p["date"])
 
 
 def main(argv=None):
@@ -215,6 +230,7 @@ def main(argv=None):
         s.set_defaults(fn=cmd_pattern, kind=kind)
     s = sub.add_parser("engine6")
     s.add_argument("--no-lock", action="store_true", help="sirf analysis, nayi prediction lock nahi")
+    s.add_argument("--future-test", action="store_true", help="agle 7 din wali lists ka 5 saal ka test (~1 minute)")
     s.set_defaults(fn=cmd_engine6)
     sub.add_parser("journey").set_defaults(fn=cmd_journey)
     a = ap.parse_args(argv)

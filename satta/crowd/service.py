@@ -1,9 +1,10 @@
 """Engine 6 loop: read results -> learn -> predict -> lock -> score -> publish.
 
 Reads the shared data/results.csv and writes only data/engine6/: predictions.jsonl (hash-locked),
-dashboard.json, prediction_history.csv. Lock times, holidays and scoring are the same as for the
-other engines, so all of them predict each draw with the same information. A market whose list is
-not locked yet gets a draft: shown, never scored, and replaced by the locked list.
+dashboard.json, prediction_history.csv and future.jsonl (the week ahead, see future.py). Lock times,
+holidays and scoring are the same as for the other engines, so all of them predict each draw with
+the same information. A market whose list is not locked yet gets a draft: shown, never scored, and
+replaced by the locked list.
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ from __future__ import annotations
 import datetime as dt
 import hashlib
 import json
+import logging
 from pathlib import Path
 
 import numpy as np
@@ -21,10 +23,11 @@ from ..engine.base import SeriesData
 from ..engine.ensemble import DIGIT_K, rank_of, summarize
 from ..pattern import engine as stream_engine, service as shared
 from ..pattern.engine import START
-from . import ENGINE6
+from . import ENGINE6, future
 from .engine import BLOCK, SIZE, THEMES, CrowdEngine
 from .report import UPGRADES, analysis, calibration, themes, why
 
+log = logging.getLogger(__name__)
 ENGINE_6 = shared.Flavor("engine6", ENGINE6, False)
 EXPLAINED = 400            # locked predictions per market that keep their explanation
 # share of real numbers inside the Top-10 / Top-25 of drafts made before the three results in
@@ -156,6 +159,16 @@ def _analyse(table, market, preds, now, lock_new, ce, rec, closed, cache, calib)
             "report": analysis(ce, market, target, main.top_n(locked or draft, 100), calib), "live": None}, new
 
 
+def _future(ce: CrowdEngine, table: dict, closed: dict, now: dt.datetime, lock_new: bool, prev: dict | None) -> dict | None:
+    """The lists for the week ahead. They are an extra: if they fail, the locked predictions are still published."""
+    try:
+        targets = {m: main.next_target_date(m, SeriesData(table, m), now) for m in config.MARKET_KEYS if table[m]}
+        return future.update(ce, table, targets, closed, now, lock_new)
+    except Exception:
+        log.exception("the lists for the week ahead failed; keeping the last ones")
+        return prev
+
+
 def _refresh(prev: dict, now: dt.datetime) -> dict:
     """No new result and nothing to lock: only times and statuses change."""
     for payload in prev["markets"].values():
@@ -205,6 +218,7 @@ def cycle(now: dt.datetime | None = None, lock_new: bool = True) -> dict:
         "upgrades": UPGRADES, "calibration": calib, "themes": themes(ce),
         "compare_all": shared._compare(ce, rec, list(range(START, len(ce.st))), cache),
         "markets": markets,
+        "future": _future(ce, table, closed, now, lock_new, prev.get("future")),
         "results": main.results_table(table),
     })
     _write(dash)

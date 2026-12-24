@@ -36,6 +36,14 @@ UPGRADES = [
      "test": "Same 8,048 draws: Top-10 12.3% -> 15.1%, Top-25 29.9% -> 35.3%, Andar top-5 52.2% -> 55.0%, Bahar top-5 "
              "52.9% -> 54.7%. 6 Oct ke baad ke 309 result (inse engine ka kuch chuna nahi gaya): Top-10 14.9%, Top-25 35.9%. "
              "Ulta-pulta (shuffled) data par sirf 10.0-10.6%, yaani asar asli hai"},
+    {"version": "6.0 + agle 7 din", "date": "2026-12-24",
+     "old": "Sirf har market ke agle result ki list",
+     "failure": "2 din ya zyada aage ka kuch nahi dikhta tha: 290 me se 175 patterns ko ek din pehle ka number chahiye, jo tab pata nahi hota",
+     "discovery": "Baaki 115 patterns (kaun sa number kab aaya, kitne din se nahi aaya, palti/cut parivar) 7 din pehle bhi kaam karte hain: "
+                  "2022 se 2026 tak har saal random se upar",
+     "change": "Har result ke baad us market ke agle 7 din ki lists banti hain, hash ke saath band hoti hain, aur result aane par ginti hoti hai",
+     "test": "Same 8,048 draws: LOCKED list Top-10 15.1%, Top-25 35.3%; 2 din pehle bani list 13.4% / 31.4%; 7 din pehle bani 12.8% / 30.6%. "
+             "6 Oct ke baad ke 309 result par 2-7 din pehle wali lists: 10.7-11.7% / 27.2-30.7%. Random numbers par wahi test: 10.0% / 25.1%"},
     {"version": "6.0 (test kiye, nahi jode)", "date": "2026-12-24",
      "old": "-", "failure": "-",
      "discovery": "Weekday, tareekh, mahina; digit ke followers; paas wale numbers ka gap; parivar ki lambi yaad; "
