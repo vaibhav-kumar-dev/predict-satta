@@ -1,6 +1,12 @@
 {
  "history_start": "2021-01-01",
  "last_full": "2026-12-24T12:47:52+05:30",
- "pending": {},
+ "pending": {
+  "ghaziabad|2026-12-24": {
+   "value": 53,
+   "source": "satta-company+satta-king-fast+satta-xpress",
+   "first_seen": "2026-12-24T22:20:08+05:30"
+  }
+ },
  "sources": "18cef807be0d"
 }
