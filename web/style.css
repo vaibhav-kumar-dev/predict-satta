@@ -132,7 +132,7 @@ main { padding: 16px 20px 40px; max-width: 1200px; margin: 0 auto; }
 .bar i { display: block; height: 100%; background: var(--accent); }
 .digits { display: flex; gap: 16px; flex-wrap: wrap; margin: 6px 0; }
 .digits span b { font-size: 18px; margin-right: 2px; }
-.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; word-break: break-all; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .countdown { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .stat { background: var(--panel-2); border-radius: 10px; padding: 10px 12px; }
 .stat .v { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
