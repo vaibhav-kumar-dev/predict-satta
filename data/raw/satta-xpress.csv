@@ -1,7 +1,7 @@
 date,market,value
 2026-11-14,disawar,93
 2026-11-14,faridabad,92
-2026-11-14,gali,1
+2026-11-14,gali,97
 2026-11-14,ghaziabad,54
 2026-11-15,disawar,85
 2026-11-15,faridabad,57
@@ -9,11 +9,11 @@ date,market,value
 2026-11-15,ghaziabad,85
 2026-11-16,disawar,57
 2026-11-16,faridabad,36
-2026-11-16,gali,57
+2026-11-16,gali,51
 2026-11-16,ghaziabad,25
 2026-11-17,disawar,23
 2026-11-17,faridabad,17
-2026-11-17,gali,51
+2026-11-17,gali,45
 2026-11-17,ghaziabad,33
 2026-11-18,disawar,80
 2026-11-18,faridabad,44
@@ -29,7 +29,7 @@ date,market,value
 2026-11-20,ghaziabad,15
 2026-11-21,disawar,76
 2026-11-21,faridabad,90
-2026-11-21,gali,47
+2026-11-21,gali,41
 2026-11-21,ghaziabad,94
 2026-11-22,disawar,67
 2026-11-22,faridabad,13
