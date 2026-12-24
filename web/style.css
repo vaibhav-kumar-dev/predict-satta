@@ -11,6 +11,11 @@
   --bad: #f85149;
   --info: #58a6ff;
   --radius: 12px;
+  /* chart series, one per engine (checked for colour-blind readers on this background) */
+  --viz-1: #338ced;
+  --viz-2: #e76624;
+  --viz-3: #00a888;
+  --viz-4: #d28e05;
 }
 @media (prefers-color-scheme: light) {
   :root {
@@ -25,6 +30,10 @@
     --good: #1a7f37;
     --bad: #cf222e;
     --info: #0969da;
+    --viz-1: #257de0;
+    --viz-2: #f47230;
+    --viz-3: #00b894;
+    --viz-4: #f2a600;
   }
 }
 * { box-sizing: border-box; }
@@ -63,9 +72,11 @@ body {
 .tabs button.active { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
 body[data-engine="pattern"] { --accent: #a371f7; --accent-ink: #ffffff; }
 body[data-engine="engine5"] { --accent: #2fb5a8; --accent-ink: #00201d; }
+body[data-engine="engine6"] { --accent: #4c9bf5; --accent-ink: #04172e; }
 @media (prefers-color-scheme: light) {
   body[data-engine="pattern"] { --accent: #8250df; }
   body[data-engine="engine5"] { --accent: #0f7d74; --accent-ink: #ffffff; }
+  body[data-engine="engine6"] { --accent: #1b64be; --accent-ink: #ffffff; }
 }
 .e5-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
 .e5-sections .box ul { margin: 4px 0 0; padding-left: 18px; }
@@ -170,7 +181,41 @@ table.box5 td.both, .both-key { font-weight: 800; text-decoration: underline; }
 table.box5 td.got { background: color-mix(in srgb, var(--good) 30%, transparent); outline: 2px solid var(--good); }
 .ok { color: var(--good); font-weight: 700; }
 .no { color: var(--bad); }
+/* journey: the next draws and the day-by-day table */
+.next-grid { display: grid; gap: 12px; align-items: start; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.next-row { padding: 8px 0; border-top: 1px solid var(--line); }
+.nums { display: grid; grid-template-columns: repeat(10, 1fr); gap: 4px; margin: 4px 0; font-size: 14px; text-align: center; }
+.nums span { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 0; }
+.nums span.both { border-color: var(--accent); font-weight: 700; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px; }
+td.tested { opacity: .8; }
+td.idea { min-width: 190px; }
+select { background: var(--panel-2, var(--panel)); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; }
+#journeySel { margin-bottom: 8px; }
+
+/* charts.js */
+.viz-root { margin: 8px 0 12px; }
+svg.viz { display: block; max-width: 100%; touch-action: pan-y; }
+svg.viz:focus-visible, svg.viz .mark:focus-visible { outline: 2px solid var(--info); outline-offset: 2px; border-radius: 6px; }
+svg.viz text { fill: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+svg.viz text.ink { fill: var(--text); }
+svg.viz text.strong { font-weight: 600; }
+svg.viz text.halo { paint-order: stroke; stroke: var(--panel); stroke-width: 4px; }
+svg.viz .gridline { stroke: var(--line); stroke-width: 1; }
+svg.viz .axis { stroke: var(--muted); stroke-width: 1; opacity: .6; }
+svg.viz .ref { stroke: var(--muted); stroke-width: 1.5; stroke-dasharray: 6 4; }
+svg.viz .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg.viz .dot { stroke: var(--panel); stroke-width: 2; }
+svg.viz .mark:hover path { filter: brightness(1.12); }
+.legend .lg i.stroke { width: 16px; height: 2px; border-radius: 1px; vertical-align: middle; }
+#tip {
+  display: none; position: fixed; z-index: 20; pointer-events: none; max-width: 240px; padding: 8px 10px; border-radius: 8px;
+  background: var(--panel); border: 1px solid var(--line); box-shadow: 0 4px 16px rgb(0 0 0 / .25); font-size: 12px;
+}
+#tip i { display: inline-block; width: 12px; height: 2px; margin-right: 6px; vertical-align: middle; }
+
 @media (max-width: 600px) {
+  svg.chart text { font-size: 24px; }
   main { padding: 12px 16px 32px; }
   .top { padding: 10px 16px; }
   .jodis { grid-template-columns: repeat(5, 1fr); gap: 5px; }

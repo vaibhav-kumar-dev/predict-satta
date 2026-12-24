@@ -6,6 +6,9 @@ prediction ko **lock** karta hai (time + SHA-256 hash), result aane ke baad khud
 milata hai ki sahi tha ya galat, galti ka reason likhta hai aur apne models ko
 khud sudharta hai. Aapko kuch feed nahi karna.
 
+**Live site:** https://vaibhav-kumar-dev.github.io/predict-satta/web/ — upar **Engine** switch
+(4.0, Pattern Engine, Engine 5, Engine 6) aur **Journey** tab (sab engine ek saath).
+
 > **Seedhi baat:** agar numbers sach me random hain to koi bhi formula unhe
 > pakka predict nahi kar sakta. Isliye tool har din apni asli accuracy random
 > chance se compare karta hai (exact = 1%, top-10 = 10%, Andar/Bahar top-5 = 50%)
@@ -43,18 +46,21 @@ Update Karo" button dabane se turant cycle chalta hai.
 | `python -m satta formulas` | Tool ke khud ke formule + unseen data par test |
 | `python -m satta theorems` | Statistical findings (pattern hai ya random) |
 | `python -m satta verify` | Har locked prediction ka hash proof check |
+| `python -m satta pattern` / `engine5` / `engine6` | Upgraded engines ka ek cycle (alag files, 4.0 par asar nahi) |
+| `python -m satta journey` | Sab engine ek saath: agli lists, live record, din-ba-din (`data/journey.json`) |
 | `python -m satta sync --full` | Saara data dobara download |
 | `python -m satta import file.csv` | Backup: agar websites band hon to CSV se data (`date,market,value`) |
 
 ## 2. Automation (bina computer on rakhe)
 
-`.github/workflows/auto-predict.yml` GitHub Actions par **har 30 minute** chalta hai
-(repo ki default branch par merge hone ke baad):
+`.github/workflows/auto-predict.yml` GitHub Actions par lagatar chalta hai: ek watcher ~5.5 ghante
+tak **har 10 minute** check karta hai, phir agla watcher khud shuru karta hai (schedule sirf backup):
 
 1. naya result download
 2. purani locked prediction ko result se milana
 3. models ke weights update (self-correction)
 4. agle result ki prediction lock karke `data/predictions.jsonl` me commit
+5. Pattern Engine, Engine 5, Engine 6 (apni-apni files) aur aakhir me Journey; ek fail ho to baaki chalte rahte hain
 
 Har commit ka time GitHub par public record hai — yeh proof hai ki prediction
 result se pehle bani. Actions tab me "Auto predict" → "Run workflow" se turant bhi
@@ -71,6 +77,7 @@ update). Private repo par Pages ke liye GitHub ka paid plan chahiye; warna
 | Tab | Kya dikhta hai |
 |---|---|
 | **Aaj ki Prediction** | Har market ki agli Top-10 jodi (probability ke saath), Andar/Bahar top-5, tool ke formule, countdown, lock time, SHA-256 hash |
+| **Journey** | Chaaron engine ki agli lists ek saath (LOCKED / KACCHI), 5 saal ka test vs live record, live HIT ka graph, din-ba-din kisne kya bataya, galtiyan jo mili aur theek hui |
 | **Proof (Live)** | Result se pehle locked predictions vs asli result: HIT/MISS, rank, "kyu galat hua / kya seekha", hash verified |
 | **7-Din Test** | Walk-forward backtest: pichle 7 / 30 / saare din, har din ka reason |
 | **Learning** | 20 models ke weights ka graph — kaunsa model kab sahi nikla aur uska bharosa kaise badla |
@@ -245,6 +252,45 @@ liye model score 0–100, maapi hui probability (5 saal me us rank ke number kit
 saath / virodh wale patterns; strongest, hidden, gap, momentum, reverse, contrarian, rejected
 candidates; main uncertainty; kya badla.
 
+### 4.5 Engine 6 — bheed ke ulta (chautha switch)
+
+Switch: "Engine 6" (`web/?engine=engine6`). Code `satta/crowd/`, files `data/engine6/`, watcher me
+alag step (`python -m satta engine6`); 4.0, P-1.0 aur 5.0 par koi asar nahi.
+
+- **Old:** Engine 5.0, 23 patterns. **Failure:** live me random jaisa: 4.0 27/307 (8.8%), P-1.0 34/285
+  (11.9%), 5.0 29/285 (10.2%); random 10%.
+- **Discovery:** result un numbers se bachta hai jo log chart dekh kar nikaalte hain. X = isi market ka
+  kal ka number; "umeed" = random hota to:
+
+  | Kaise number | Aaye | Umeed | Guna |
+  |---|---|---|---|
+  | X ke agle din pichle 30 din me doosre market me aaya | 11 | 72 | 0.15 |
+  | X ke agle din isi market me pichle 6 mahine me aaya | 57 | 130 | 0.44 |
+  | X se ek din pehle doosre market me aaya (30 din) | 34 | 68 | 0.50 |
+  | X par log-formula (palti, cut, 100-X, X+1, jod ... 47) laga kar bana | 3226 | 3835 | 0.84 |
+
+- **Change:** ek conditional logit `P(v) ∝ exp(w · x(v))`, har number ke liye 290 features. Weights ek hi
+  baar aage badhte hue seekhe jaate hain: 50 results ki prediction, phir un results se ek Newton
+  (Kalman jaisa) step, peeche kabhi nahi — isliye test bilkul live jaisa hai. Andar/Bahar inhi 100
+  probabilities ka jod hain.
+- **Test (same 8,048 draws, 2021–26, walk-forward):**
+
+  | | 4.0 | P-1.0 | 5.0 | **6.0** | random |
+  |---|---|---|---|---|---|
+  | Top-10 | 11.5% | 11.9% | 12.3% | **15.1%** | 10% |
+  | Top-25 | 27.4% | 28.7% | 29.9% | **35.3%** | 25% |
+  | Andar top-5 | 51.1% | 52.2% | 52.2% | **55.0%** | 50% |
+  | Bahar top-5 | 51.1% | 52.9% | 52.9% | **54.7%** | 50% |
+
+  6 Oct ke baad ke 309 result, jinse engine ka kuch chuna nahi gaya: Top-10 14.9%, Top-25 35.9%.
+  Saal-wise Top-10: 2021 12.7, 2022 16.2, 2023 16.6, 2024 16.4, 2025 14.0, 2026 14.4%. Shuffled data par
+  10.0–10.6%. List ke aakhri 10 numbers sirf 4.4% baar aate hain.
+- **Seedhi baat:** Top-10 phir bhi ~85% din MISS hai. Live record 24 Dec 2026 se shuru; asli imtihaan wahi hai.
+- **Kacchi list:** jis market ki list abhi lock nahi hui, uske liye ab tak ke data se list dikhti hai (test:
+  Top-10 14.9%, Top-25 34.0%). Record me nahi gini jaati, lock hone par pakki list aa jaati hai.
+- **Test karke chhode:** weekday / tareekh, digit followers, paas wale numbers ka gap, parivar ki lambi yaad,
+  LightGBM trees, do patterns ka mel, Engine 5 ke saath mixture — kisi se score nahi badha.
+
 ### 4.2b Khud ko todo + seekhne ka asar
 
 - **Shuffle test:** engine ko 3 baar aisi history par chalaya jaata hai jisme dates ka order
@@ -294,10 +340,27 @@ bilkul live jaisa. `tests/test_engine.py::test_no_future_leak` isko check karta 
 
 ## 6. Data sources
 
-`satta/config.py` → `DEFAULT_SOURCES` (satta-king-fast.com monthly chart + teen
-Faridabad yearly charts). Parser kisi bhi table layout ko samajhta hai (market
-columns, month columns, date list). Kai sources majority vote se merge hote hain.
-Naya source add karna ho to `data/sources.json` me same format me likho.
+`satta/config.py` → `DEFAULT_SOURCES`. Parser kisi bhi table layout ko samajhta hai (market
+columns, month columns, date list); naya source `data/sources.json` me bhi likh sakte ho
+(`tools/probe_sources.py` naye chart dhoondh kar jaanchta hai).
+
+| Website | Markets | Note |
+|---|---|---|
+| satta-king-fast.com | chaaron | mahine ka chart, sabse pehle bharosa |
+| satta-company.com, satta-xpress.com | chaaron | dono ek hi jagah se copy karti hain, isliye milkar **ek** vote |
+| sattacom.in | Faridabad, Disawar, Gali | naya result aane tak pichle saal ka number dikhati hai, isliye sirf confirm kar sakti hai |
+
+Kaunsa number asli hai (`satta/voting.py`):
+
+- har website (group) ka ek vote; jisne pehle confirm kiya tha uska vote page na khulne par bhi yaad rehta hai,
+  isliye ek akeli site pakka number nahi badal sakti
+- naya number do alag websites par ho to turant; ek par ho to 30 min tak wahi rahe tab (agla market jaldi
+  lock hone wala ho to do baar dikhna kaafi)
+- time se bahut pehle aaya number, kal ka hi number ya usi din doosre market ka number: ruk kar jaancha jata hai
+- band din (mahine ka aakhri din) ka number tabhi, jab do websites naya number dikhayein
+- jab tak pakka nahi, site par "Pehli khabar NN" likha aata hai (`data/sync_state.json` → `pending`)
+
+27 Sep – 24 Dec 2026 ke 370 asli snapshots par dobara chalaya: 339 results, ek bhi galat number andar nahi aaya.
 
 Data checks jo har fetch par chalte hain:
 
@@ -316,16 +379,19 @@ Data checks jo har fetch par chalte hain:
 | Scraper | requests + BeautifulSoup (layout-agnostic table parser) |
 | Storage | plain CSV/JSONL (git-friendly proof) |
 | Frontend | HTML + CSS + vanilla JS, SVG charts (koi build step nahi, offline chalta hai) |
-| Automation | GitHub Actions (hourly), GitHub Pages (optional) |
+| Automation | GitHub Actions (har 10 minute), GitHub Pages |
 | Tests | pytest — parser, no-leak, planted-pattern learning, locking, tamper detection |
 
 ```
 satta/
   config.py        markets, result times, sources
-  scraper.py       fetch + parse + merge
+  scraper.py       fetch + parse + sync
+  voting.py        kaunsi website sahi hai, naya number kab pakka hai
+  holidays.py      kis din market band hoti hai (data se)
   storage.py       results.csv, predictions.jsonl, hashes
   service.py       daily cycle, dashboard payload
   api.py           FastAPI backend
+  journey.py       sab engine ek saath (data/journey.json)
   engine/
     base.py        series, features, context (sirf past data)
     experts.py     25 classic experts
@@ -335,6 +401,8 @@ satta/
     ensemble.py    Fixed-Share Hedge, replay, scoring, post-mortem
     theorems.py    statistical findings
     stats.py       binomial / chi-square / normal
+  pattern/         Pattern Engine P-1.0 aur Engine 5
+  crowd/           Engine 6
 web/               dashboard
 tests/             pytest
 ```

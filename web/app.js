@@ -1,24 +1,38 @@
 "use strict";
 
-const state = { dash: null, market: null, tab: "today", mode: "server", month: null, engine: initialEngine() };
+const state = { dash: null, journey: null, market: null, tab: "today", mode: "server", month: null, engine: initialEngine() };
 
 // Which engine's data to show: ?engine=pattern in the link, else the viewer's last choice.
 function initialEngine() {
   const q = new URLSearchParams(location.search).get("engine");
-  const ok = ["main", "pattern", "engine5"];
+  const ok = ["main", "pattern", "engine5", "engine6"];
   if (ok.includes(q)) return q;
   try { const s = localStorage.getItem("engine"); return ok.includes(s) ? s : "main"; } catch (_) { return "main"; }
 }
-// both upgraded engines share the pattern views; Engine 5 adds its analysis report
+// the upgraded engines share the prediction, proof and history views; each has its own learning view
 const isPattern = () => state.engine !== "main";
 const isE5 = () => state.engine === "engine5";
-const engineName = () => ({ main: "Engine 4.0", pattern: "Pattern Engine", engine5: "Engine 5" }[state.engine]);
+const isE6 = () => state.engine === "engine6";
+const engineName = () => ({ main: "Engine 4.0", pattern: "Pattern Engine", engine5: "Engine 5", engine6: "Engine 6" }[state.engine]);
 
 const $ = (sel) => document.querySelector(sel);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const pct = (x, d = 1) => (x == null ? "–" : (x * 100).toFixed(d) + "%");
 const jd = (v) => (v == null ? "XX" : String(v).padStart(2, "0"));
 const pv = (p) => (p == null ? "" : p < 0.001 ? "p<0.001" : "p=" + p.toFixed(3));
+
+// The journey file belongs to all engines, so it loads next to whichever one is chosen.
+async function loadJourney() {
+  const urls = state.mode === "static" ? ["../data/journey.json", "data/journey.json"] : ["api/journey"];
+  for (const url of urls) {
+    try {
+      const r = await fetch(`${url}?t=${Date.now()}`, { cache: "no-store" });
+      if (r.ok) { state.journey = await r.json(); break; }
+    } catch (_) { /* try next */ }
+  }
+  renderJourney();
+  if (state.dash) renderToday();   // the "first news, not confirmed yet" line
+}
 
 async function load() {
   let dash = null;
@@ -48,6 +62,7 @@ async function load() {
   state.dash = dash;
   if (!state.market) state.market = dash.primary;
   render();
+  loadJourney();
 }
 
 function setEngineUi() {
@@ -62,15 +77,15 @@ function render() {
   let syncTxt = "";
   if (sync.error) syncTxt = " · fetch error";
   else if (sync.sources) syncTxt = " · sources: " + sync.sources.map((s) => `${s.source} ${s.values}`).join(", ");
-  $("#meta").textContent = `${isE5() ? "Engine " + d.engine + " · " : isPattern() ? "Pattern Engine " + d.engine + " · " : "Engine " + d.engine + " · "}Updated ${fmtTime(d.generated_at)}${syncTxt}${state.mode === "static" ? " · static mode" : ""}`;
+  $("#meta").textContent = `${state.engine === "pattern" ? "Pattern Engine " : "Engine "}${d.engine} · Updated ${fmtTime(d.generated_at)}${syncTxt}${state.mode === "static" ? " · static mode" : ""}`;
   $("#refresh").style.display = state.mode === "static" ? "none" : "";
   renderMarketBar();
   renderToday();
   renderProof();
   renderTest();
   if (isPattern()) {
-    renderPatterns();
-    const only = (name) => `<div class="card"><h2>${name}</h2><p class="muted">Yeh tab Engine 4.0 ke 30-model ensemble ka hai. Upar switch se "Engine 4.0" chuno. Pattern Engine ke patterns "Learning" tab me hain.</p></div>`;
+    if (isE6()) renderCrowd(); else renderPatterns();
+    const only = (name) => `<div class="card"><h2>${name}</h2><p class="muted">Yeh tab Engine 4.0 ke 30-model ensemble ka hai. Upar switch se "Engine 4.0" chuno. ${esc(engineName())} ke patterns "Learning" tab me hain.</p></div>`;
     $("#tab-formulas").innerHTML = only("Formule");
     $("#tab-theorems").innerHTML = only("Theorems");
   } else {
@@ -90,7 +105,7 @@ function fmtTime(iso) {
 
 function renderMarketBar() {
   const bar = $("#marketBar");
-  const show = !["chart", "help", "history"].includes(state.tab);
+  const show = !["chart", "help", "history", "journey"].includes(state.tab);
   bar.style.display = show ? "flex" : "none";
   bar.innerHTML = `<span class="muted small" style="align-self:center">Market chuno:</span>` +
     Object.values(state.dash.markets)
@@ -101,6 +116,9 @@ function renderMarketBar() {
 
 const cur = () => state.dash.markets[state.market];
 const DIGIT_K = 5;
+// the list to show for a market's next draw: the locked one, else Engine 6's draft
+const shown = (m) => m.next || m.draft || null;
+const DRAFT_PILL = '<span class="pill warn">KACCHI LIST · lock nahi hui</span>';
 
 // Andar/Bahar top-5 of a locked prediction: its locked digits first, then the
 // next most likely digits of its locked (hashed) probability list.
@@ -112,6 +130,28 @@ function digitsOf(p) {
 }
 
 // ------------------------------------------------------------------ today
+function jodiTiles(p) {
+  const maxP = p.top10[0][1];
+  return p.top10.map(([v, pr], i) => `
+      <div class="jodi ${i === 0 ? "first" : ""}"><b>${jd(v)}</b><small>${pct(pr, 2)}</small>
+      <div class="bar"><i style="width:${(pr / maxP) * 100}%"></i></div></div>`).join("");
+}
+
+function digitLine(dg) {
+  const one = (ds) => ds.map(([d, pr], i) => `<b>${d}</b>${i === 0 ? "<sup>#1</sup>" : ""}<small class="muted">${pct(pr, 0)}</small>`).join(" ");
+  return `<div class="digits">
+      <span>Andar top-5 (pehla digit): ${one(dg.andar)}</span>
+      <span>Bahar top-5 (doosra digit): ${one(dg.bahar)}</span>
+    </div>`;
+}
+
+// Engine 6 shows the coming list before it can be locked; it is never scored.
+function draftBlock(p) {
+  return `<div class="row">${DRAFT_PILL}<b>${esc(p.date)}</b></div>
+    <div class="jodis">${jodiTiles(p)}</div>${digitLine(digitsOf(p))}
+    <p class="muted small">Beech ke result aate hi yeh list badal sakti hai; record me sirf lock hui list gini jaati hai. Kacchi list ka test (${p.test.draws.toLocaleString("en-IN")} result): Top-10 ${pct(p.test.top10)}, Top-25 ${pct(p.test.top25)}. Random 10% / 25%.</p>`;
+}
+
 function predictionCard(m, hero) {
   if (!m.ready) {
     return `<div class="card"><h2>${esc(m.name)}</h2><p class="muted">${esc(m.reason)}</p></div>`;
@@ -125,13 +165,11 @@ function predictionCard(m, hero) {
     const r = lastEvaluated(m);
     return `<div class="card ${hero ? "hero" : ""}"><h2>${esc(m.name)} <span class="muted">(${esc(m.short)})</span></h2>
       ${hero ? "" : `<button class="btn small-btn" data-pick="${m.key}">Poora detail dekho →</button>`}
+      ${m.draft ? draftBlock(m.draft) : ""}
       <p>⏳ ${msg}</p>
       ${r ? `<div class="muted small">Pichla result (${esc(r.date)}): <b>${jd(r.actual)}</b> ${resultPill(r)}</div>` : ""}</div>`;
   }
-  const maxP = p.top10[0][1];
-  const jodis = p.top10.map(([v, pr], i) => `
-      <div class="jodi ${i === 0 ? "first" : ""}"><b>${jd(v)}</b><small>${pct(pr, 2)}</small>
-      <div class="bar"><i style="width:${(pr / maxP) * 100}%"></i></div></div>`).join("");
+  const jodis = jodiTiles(p);
   const bt = m.backtest.all;
   const lv = m.live.summary;
   const formulas = (p.formulas || []).map((f) => `<div class="formula">${esc(f)}</div>`).join("");
@@ -152,10 +190,7 @@ function predictionCard(m, hero) {
     })()}
     ${(m.closed_days || []).length ? `<div class="muted" style="font-size:12px">Data se seekha: ${m.closed_days.map((k) => ({ month_end: "mahine ke aakhri din", month_start: "mahine ki 1 tareekh" }[k] || k)).join(", ")} result nahi aata — us din ki prediction nahi banti.</div>` : ""}
     <div class="jodis">${jodis}</div>
-    <div class="digits">
-      <span>Andar top-5 (pehla digit): ${dg.andar.map(([d, pr], i) => `<b>${d}</b>${i === 0 ? "<sup>#1</sup>" : ""}<small class="muted">${pct(pr, 0)}</small>`).join(" ")}</span>
-      <span>Bahar top-5 (doosra digit): ${dg.bahar.map(([d, pr], i) => `<b>${d}</b>${i === 0 ? "<sup>#1</sup>" : ""}<small class="muted">${pct(pr, 0)}</small>`).join(" ")}</span>
-    </div>
+    ${digitLine(dg)}
     ${p.model ? `<div class="muted small">Is list ki setting (tool ne khud chuni): <b>${esc(p.model)}</b></div>` : ""}
     ${formulas ? `<h3>Tool ke formule (is din ke liye)</h3>${formulas}` : ""}
     <h3>Proof</h3>
@@ -198,7 +233,9 @@ function predictionReport(m, p) {
       ${row("PREDICTION", `Top-10: <b class="mono">${p.top10.map(([v]) => jd(v)).join(" ")}</b> · Andar top-5 ${dg.andar.map(([d]) => d).join("/")} · Bahar top-5 ${dg.bahar.map(([d]) => d).join("/")}`)}
       ${row("DECISION", `<span class="pill ${dc.verdict === "EDGE" ? "good" : "bad"}">${esc(dc.verdict)}</span> ${esc(dc.text)}`)}
       ${row("PROBABILITY (calibrated)", `Asli number is Top-10 me aane ka chance <b>${pct(dc.prob)}</b> (90% range ${pct(dc.prob_lo)}–${pct(dc.prob_hi)}), pichle ${dc.prob_days} din ke walk-forward test se. Random: 10%.`)}
-      ${row("CONFIDENCE", `<b>${esc(dc.confidence)}</b> — signal quality ${esc(dc.level)} (poore ${dc.all_n} din: ${pct(dc.all_rate)}, ${pv(dc.p_value)}; pehla aadha ${pct(dc.half1)}, doosra ${pct(dc.half2)})`)}
+      ${row("CONFIDENCE", isE6()
+        ? `Signal <b>${esc(dc.level)}</b>: poore ${dc.all_n} din ${pct(dc.all_rate)}, ${pv(dc.p_value)} (pehla aadha ${pct(dc.half1)}, doosra ${pct(dc.half2)}). Kisi ek din ka HIT pakka nahi: 100 me se ~${Math.round((1 - dc.prob) * 100)} din MISS.`
+        : `<b>${esc(dc.confidence)}</b> — signal quality ${esc(dc.level)} (poore ${dc.all_n} din: ${pct(dc.all_rate)}, ${pv(dc.p_value)}; pehla aadha ${pct(dc.half1)}, doosra ${pct(dc.half2)})`)}
       ${row("PREDICTED DATE / TIME", `${esc(p.date)} · ${when}`)}
       ${row("CURRENT TIMESTAMP", `${fmtTime(state.dash.generated_at)} (Asia/Kolkata, UTC+05:30)`)}
       ${row("KEY SIGNAL (list ka model)", esc(p.model || `Engine ${p.engine} ka ensemble (Top-10 selector se pehle)`))}
@@ -206,7 +243,9 @@ function predictionReport(m, p) {
       ${row("CONTRADICTING MODELS", p.contra ? (p.contra.map(esc).join(", ") || "koi bada virodh nahi") : "is purani prediction ke saath record nahi hua")}
       ${row("MONTE CARLO (agle 30 din)", `Top-10 ~${mc.expected} baar sahi (90%: ${mc.lo}–${mc.hi}); random se ~${mc.random.expected} (${mc.random.lo}–${mc.random.hi})`)}
       ${row("MODEL VERSION", `Engine ${esc(p.engine)} (locked ${fmtTime(p.created_at)})${oldNote}`)}
-      ${row("WHAT WOULD CHANGE IT", isPattern()
+      ${row("WHAT WOULD CHANGE IT", isE6()
+        ? "Har naya result (kisi bhi market ka): saare 290 patterns ke weights thode badalte hain aur kal ka number (X) badal jata hai, isliye list roz nayi hoti hai."
+        : isPattern()
         ? "Har naya result (kisi bhi market ka): patterns ka test (t) dobara hota hai, gate badal sakta hai aur weights dobara fit hote hain — agli list usi se banti hai."
         : "Har naya result (kisi bhi market ka) list badal deta hai; har MISS ke baad 12 settings ka HIT record update hota hai aur jo setting pichle ~1 saal me sabse zyada sahi rahi, agli list usi se banti hai.")}
     </table></div>`;
@@ -237,8 +276,8 @@ function renderToday() {
       ${d.sync && d.sync.error ? "<br>Error: " + esc(d.sync.error) : ""}
       ${allFailed ? "<br>Koi bhi result website nahi khuli (internet/firewall check karo). Sources: " + srcs.map((s) => esc(s.source)).join(", ") : ""}</div>`;
   }
-  $("#tab-today").innerHTML = (isPattern() ? patternIntro(d) : "") + statusStrip(d) + banner + (primary ? predictionCard(primary, true) : "") +
-    (isE5() && primary ? e5Report(primary) : "") +
+  $("#tab-today").innerHTML = (isE6() ? crowdIntro(d) : isPattern() ? patternIntro(d) : "") + statusStrip(d) + banner + (primary ? predictionCard(primary, true) : "") +
+    (isE5() && primary ? e5Report(primary) : "") + (isE6() && primary ? e6Report(primary) : "") +
     (primary ? gridBox(primary) : "") + (primary ? coverageCard(primary) : "") +
     `<div class="grid">${others.map((m) => predictionCard(m, false)).join("")}</div>`;
   const rate = $("#payRate");
@@ -267,33 +306,45 @@ function resultPill(r) {
 // "Aaj ke results": when each market's result comes and what came.
 function statusStrip(d) {
   const today = todayIST();
+  const yday = new Date(Date.parse(`${today}T12:00:00Z`) - 864e5).toISOString().slice(0, 10);
   const ms = Object.values(d.markets).filter((m) => m.ready)
     .sort((a, b) => a.result_time.localeCompare(b.result_time));
   if (!ms.length) return "";
   const cells = ms.map((m) => {
-    const row = ((m.live && m.live.rows) || []).find((r) => r.date === today);
-    const res = d.results.find((r) => r.date === today);
-    const actual = row && row.actual != null ? row.actual : res ? res[m.key] : null;
+    // [locked prediction, real number] of one day
+    const on = (date) => {
+      const row = ((m.live && m.live.rows) || []).find((r) => r.date === date);
+      const res = d.results.find((r) => r.date === date);
+      return [row, row && row.actual != null ? row.actual : res ? res[m.key] : null];
+    };
+    const [row, actual] = on(today), [oldRow, old] = on(yday);
+    const news = ((state.journey && state.journey.unconfirmed) || []).find((u) => u.market === m.key && (u.date === today || u.date === yday));
+    const first = news ? `<div class="small"><span class="pill warn">Pehli khabar${news.date === today ? "" : " (kal ka result)"}: ${jd(news.value)}</span> ${esc(fmtTime(news.seen))} · abhi pakka nahi, doosri website se mila rahe hain</div>` : "";
+    const target = (m.next || m.waiting || {}).date;
     let body;
     if (actual != null) {
       body = `<div class="big">${jd(actual)}</div><div>Jodi ${row ? resultPill(row) : ""}${row && row.late ? ' <span class="pill bad" title="Result time ke baad lock hui, isliye record me nahi gini">LATE · gini nahi</span>' : ""}</div>
         ${row ? `<div class="small">Andar ${row.andar_hit ? "✔" : "✘"} (${row.andar.join("·")}) · Bahar ${row.bahar_hit ? "✔" : "✘"} (${row.bahar.join("·")})</div>
         <div class="muted small">Locked top-10: ${row.top10.map(jd).join(" ")}</div>` : ""}`;
-    } else if (m.next && m.next.date === today) {
+    } else if (m.next && target === today) {
       body = `<div class="big">⏳</div><div>~${esc(m.result_time)} IST</div>
         <div class="small" data-until="${esc(m.next.result_time)}"></div>
         <div class="small">Andar: <b>${digitsOf(m.next).andar.map(([d]) => d).join(" · ")}</b> · Bahar: <b>${digitsOf(m.next).bahar.map(([d]) => d).join(" · ")}</b></div>`;
-    } else if (m.waiting && m.waiting.date === today) {
+    } else if (m.waiting && target === today) {
       body = `<div class="big">⏳</div><div>~${esc(m.result_time)} IST</div>
         <div class="muted small">Prediction ${m.waiting.for.length ? esc(m.waiting.for.join(", ")) + " ke result ke baad" : "jaldi"} lock hogi</div>`;
+    } else if (target && target < today) {   // after midnight, and last night's result is still to come
+      body = `<div class="big">⏳</div><div>Kal ka result aana baaki</div>
+        <div class="muted small">~${esc(m.result_time)} IST ka tha, late hai. Aate hi yahan dikhega, uske baad aaj ki prediction</div>`;
     } else {
-      body = `<div class="big">–</div><div class="muted">Aaj result nahi (chhutti) · agla ${esc(m.next ? m.next.date : "")}</div>`;
+      body = `<div class="big">–</div><div class="muted">Aaj result nahi (chhutti) · agla ${esc(target || "")}</div>`;
     }
+    const before = old != null ? `<div class="muted small">Kal: <b>${jd(old)}</b> ${oldRow ? resultPill(oldRow) : ""}</div>` : "";
     return `<div class="status-cell"><div class="row" style="justify-content:space-between">
-      <b>${esc(m.name)}</b><span class="muted small">${esc(m.result_time)} IST</span></div>${body}</div>`;
+      <b>${esc(m.name)}</b><span class="muted small">${esc(m.result_time)} IST</span></div>${body}${first}${before}</div>`;
   }).join("");
   return `<div class="card"><h2>Aaj ke results (${esc(today)})</h2>
-    <p class="muted small">Result aate hi tool khud laata hai (har 30 minute check) aur locked prediction se milata hai. Poori list: Proof (Live) aur History tab.</p>
+    <p class="muted small">Result aate hi tool khud laata hai (har 10 minute check) aur locked prediction se milata hai. Poori list: Proof (Live) aur History tab.</p>
     <div class="status-grid">${cells}</div></div>`;
 }
 
@@ -308,7 +359,7 @@ function ranked(locked, probs, n) {
 // "Percentage kaise badhe": the only honest lever is covering more numbers.
 function coverageCard(m) {
   const c = m.coverage;
-  const p = m.next;
+  const p = shown(m);
   if (!m.ready || !c || !p || !p.dist) return "";
   const rate = state.rate || 90;
   const rows = c.jodi.map((r) => {
@@ -322,7 +373,7 @@ function coverageCard(m) {
       <td class="num">${pct(claim)}</td>
       <td class="num"><b>${pct(r.tested)}</b><br><small class="muted">200 din: ${pct(r.tested_200)}</small></td>
       <td class="num">${pct(r.random, 0)}</td>
-      <td class="num">₹${back.toFixed(0)}</td></tr>`;
+      <td class="num">₹${back.toFixed(0)}<br><small class="muted">200 din: ₹${(r.tested_200 * rate * 100 / r.n).toFixed(0)}</small></td></tr>`;
   }).join("");
   const at = [], ab = [];
   p.dist.forEach((x, v) => { at[Math.floor(v / 10)] = (at[Math.floor(v / 10)] || 0) + x; ab[v % 10] = (ab[v % 10] || 0) + x; });
@@ -335,7 +386,7 @@ function coverageCard(m) {
   return `
   <div class="card">
     <h2>Percentage kaise badhe? Jitne zyada numbers, utna zyada chance</h2>
-    <p class="muted">${esc(m.name)} ke agle result (${esc(p.date)}) ke liye tool ki list. "Asli test" = pichle ${c.days} din me bina result dekhe tool ki top-N list me asli number kitni baar aaya.</p>
+    <p class="muted">${esc(m.name)} ke agle result (${esc(p.date)}) ke liye tool ki list${p.draft ? " (kacchi, lock nahi hui)" : ""}. "Asli test" = pichle ${c.days} din me bina result dekhe tool ki top-N list me asli number kitni baar aaya.</p>
     <div class="table-wrap"><table>
       <thead><tr><th class="num">Kitne numbers</th><th>Tool ke numbers</th><th class="num">Model ka dawa</th>
       <th class="num">Asli test</th><th class="num">Random</th>
@@ -346,14 +397,14 @@ function coverageCard(m) {
     <div class="table-wrap"><table>
       <thead><tr><th></th><th>Digits</th><th class="num">Asli test</th><th class="num">Random</th><th class="num">₹100 par ausatan wapas<br><small class="muted">(9 guna rate)</small></th></tr></thead>
       <tbody>${digitRows(at, c.andar, "Andar")}${digitRows(ab, c.bahar, "Bahar")}</tbody></table></div>
-    <p class="muted" style="font-size:12px">Hisaab: N numbers par ₹100 barabar baantne se har number par ₹100/N lagta hai; asli number list me aaya to ₹100/N × rate milta hai. Ausatan wapas = asli test % × rate × 100 / N. Random picking me yeh hamesha ₹${rate} hota hai, chahe N kitna bhi ho.</p>
+    <p class="muted" style="font-size:12px">Hisaab: N numbers par ₹100 barabar baantne se har number par ₹100/N lagta hai; asli number list me aaya to ₹100/N × rate milta hai. Ausatan wapas = asli test % × rate × 100 / N. Random picking me yeh hamesha ₹${rate} hota hai, chahe N kitna bhi ho. Yeh purane data ka test hai, aage ka waada nahi: "200 din" wali line dekho, wahan kaafi kam-zyada hota hai.</p>
   </div>`;
 }
 
 // "Grid box": the two 25-number sets of the next draw as 5x5 boxes, with their tested and live records.
 function gridBox(m) {
   const c = m.coverage;
-  const p = m.next;
+  const p = shown(m);
   if (!m.ready || !c || !p || !p.dist) return "";
   const rate = state.rate || 90;
   const dg = digitsOf(p);
@@ -372,14 +423,14 @@ function gridBox(m) {
   const stats = (tested, last200, lv) => `<div class="small">
       <div>5 saal ka test: <b>${pct(tested)}</b> · pichle 200 din ${pct(last200)} · random 25%</div>
       <div>Live (result se pehle lock): ${lv && lv.n ? `<b>${lv.hits}/${lv.n}</b> (${pct(lv.hits / lv.n, 0)})` : "abhi data nahi"}</div>
-      <div class="muted">₹100 barabar 25 numbers par: ausatan wapas ₹${(tested * rate * 100 / 25).toFixed(0)} (${rate} guna)</div></div>`;
+      <div class="muted">₹100 barabar 25 numbers par: ausatan wapas ₹${(tested * rate * 4).toFixed(0)}, pichle 200 din ₹${(last200 * rate * 4).toFixed(0)} (${rate} guna)</div></div>`;
   const verdict = (hit) => actual == null ? "" : hit ? ' <span class="pill good">HIT</span>' : ' <span class="pill bad">MISS</span>';
   const gridTable = `<table class="box5"><thead><tr><th class="small">A↓ B→</th>${dg.bahar.map(([b]) => `<th class="num">${b}</th>`).join("")}</tr></thead>
     <tbody>${dg.andar.map(([a]) => `<tr><th>${a}</th>${dg.bahar.map(([b]) => cell(a * 10 + b)).join("")}</tr>`).join("")}</tbody></table>`;
   const topTable = `<table class="box5"><tbody>${[0, 1, 2, 3, 4].map((r) => `<tr><th class="small muted">${r * 5 + 1}–${r * 5 + 5}</th>${top25.slice(r * 5, r * 5 + 5).map((v) => cell(v)).join("")}</tr>`).join("")}</tbody></table>`;
   return `<div class="card">
-    <h2>Grid box: ${esc(m.name)} ${esc(p.date)} — 25-25 numbers</h2>
-    <p class="muted small">Dono box result se pehle lock hui prediction se (hash wali list) hain. <span class="t10-key">Rang</span> = Top-10 me bhi; <span class="both-key">mota</span> = dono box me; result aane par asli number ka khana hara ho jata hai.</p>
+    <h2>Grid box: ${esc(m.name)} ${esc(p.date)} — 25-25 numbers ${p.draft ? DRAFT_PILL : ""}</h2>
+    <p class="muted small">${p.draft ? "Dono box abhi kacchi list se hain; lock hote hi pakki list aa jayegi." : "Dono box result se pehle lock hui prediction se (hash wali list) hain."} <span class="t10-key">Rang</span> = Top-10 me bhi; <span class="both-key">mota</span> = dono box me; result aane par asli number ka khana hara ho jata hai.</p>
     <div class="boxes">
       <div class="box"><h3>Andar × Bahar grid${verdict(actual != null && grid.includes(actual))}</h3>${gridTable}
         ${c.grid ? stats(c.grid.tested, c.grid.tested_200, live.grid_hit) : ""}</div>

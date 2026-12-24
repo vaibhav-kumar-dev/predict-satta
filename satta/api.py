@@ -7,6 +7,7 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
+from functools import partial
 
 from fastapi import FastAPI, HTTPException
 from fastapi.concurrency import run_in_threadpool
@@ -20,15 +21,18 @@ _stop = threading.Event()
 _state = {"last_cycle": None, "last_error": None, "running": False}
 
 
-def _run_pattern() -> None:
-    """The Pattern Engine and Engine 5 run after engine 4.0; a failure never touches engine 4.0."""
+def _run_upgraded() -> None:
+    """The upgraded engines run after engine 4.0, then the journey joins them; a failure of one touches no other."""
+    from . import journey
+    from .crowd import service as crowd
     from .pattern import service as pattern
 
-    for fl in pattern.FLAVORS.values():
+    steps = [(kind, partial(pattern.cycle, fl=fl)) for kind, fl in pattern.FLAVORS.items()]
+    for kind, step in (*steps, ("engine6", crowd.cycle), ("journey", journey.build)):
         try:
-            pattern.cycle(fl=fl)
+            step()
         except Exception:
-            log.exception("%s failed", fl.kind)
+            log.exception("%s failed", kind)
 
 
 def _run_cycle(fetch: bool = True) -> dict:
@@ -37,7 +41,7 @@ def _run_cycle(fetch: bool = True) -> dict:
         res = service.cycle(fetch=fetch)
         _state["last_cycle"] = res
         _state["last_error"] = None
-        _run_pattern()
+        _run_upgraded()
         return res
     except Exception as exc:
         log.exception("cycle failed")
@@ -114,7 +118,7 @@ async def results_csv():
     return FileResponse(path, media_type="text/csv", filename="satta-results.csv")
 
 
-UPGRADED = ("pattern", "engine5")
+UPGRADED = ("pattern", "engine5", "engine6")
 
 
 @app.get("/api/{kind}/dashboard")
@@ -131,6 +135,14 @@ async def upgraded_history_csv(kind: str):
     if kind not in UPGRADED or not path.exists():
         raise HTTPException(404, "Is engine ki abhi koi locked prediction nahi")
     return FileResponse(path, media_type="text/csv", filename=f"{kind}-prediction-history.csv")
+
+
+@app.get("/api/journey")
+async def journey_json():
+    path = config.DATA_DIR / "journey.json"
+    if not path.exists():
+        raise HTTPException(404, "Journey agle cycle me banegi")
+    return FileResponse(path, media_type="application/json")
 
 
 @app.get("/api/prediction_history.csv")

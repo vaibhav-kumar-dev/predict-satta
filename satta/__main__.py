@@ -12,6 +12,8 @@
   verify     check the SHA-256 proof of every locked prediction
   pattern    Pattern Engine (upgraded level, separate files in data/pattern/)
   engine5    Engine 5 (Pattern Engine + transition patterns, separate files in data/engine5/)
+  engine6    Engine 6 (against the crowd, separate files in data/engine6/)
+  journey    all engines side by side: next lists, live records, day by day (data/journey.json)
 """
 
 from __future__ import annotations
@@ -138,14 +140,34 @@ def cmd_import(a):
     print(f"{scraper.import_csv(a.path)} rows imported/updated")
 
 
+def _print_engine(name, out):
+    print(f"{name} {out['generated_at']}: "
+          + (", ".join(out["new_predictions"]) + " locked" if out["new_predictions"] else "kuch naya lock nahi")
+          + (" (fast path)" if out.get("fast_path") else ""))
+
+
 def cmd_pattern(a):
     from .pattern import service as pattern
 
     fl = pattern.FLAVORS[a.kind]
-    out = pattern.cycle(lock_new=not a.no_lock, fl=fl)
-    print(f"{'Engine 5' if fl.transitions else 'Pattern Engine'} {out['generated_at']}: "
-          + (", ".join(out["new_predictions"]) + " locked" if out["new_predictions"] else "kuch naya lock nahi")
-          + (" (fast path)" if out.get("fast_path") else ""))
+    _print_engine("Engine 5" if fl.transitions else "Pattern Engine", pattern.cycle(lock_new=not a.no_lock, fl=fl))
+
+
+def cmd_engine6(a):
+    from .crowd import service as crowd
+
+    _print_engine("Engine 6", crowd.cycle(lock_new=not a.no_lock))
+
+
+def cmd_journey(a):
+    from . import journey
+
+    out = journey.build()
+    for e in out["engines"]:
+        live, tested = e["live"], e["tested"]
+        print(f"{e['name']:22} live Top-10 {live['top10']}/{live['n']}"
+              + (f" = {_pct(live['top10'] / live['n'])}" if live["n"] else "")
+              + (f"   test {_pct(tested['top10'])} ({tested['n']} results)" if tested else ""))
 
 
 def cmd_verify(a):
@@ -191,6 +213,10 @@ def main(argv=None):
         s = sub.add_parser(kind)
         s.add_argument("--no-lock", action="store_true", help="sirf analysis, nayi prediction lock nahi")
         s.set_defaults(fn=cmd_pattern, kind=kind)
+    s = sub.add_parser("engine6")
+    s.add_argument("--no-lock", action="store_true", help="sirf analysis, nayi prediction lock nahi")
+    s.set_defaults(fn=cmd_engine6)
+    sub.add_parser("journey").set_defaults(fn=cmd_journey)
     a = ap.parse_args(argv)
     a.fn(a)
 

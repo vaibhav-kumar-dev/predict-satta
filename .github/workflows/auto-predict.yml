@@ -54,13 +54,16 @@ jobs:
             # upgraded level, separate files (data/pattern/); a failure here never stops engine 4.0
             python -m satta pattern || echo "pattern engine failed, engine 4.0 unaffected"
             python -m satta engine5 || echo "engine 5 failed, the other engines unaffected"
+            python -m satta engine6 || echo "engine 6 failed, the other engines unaffected"
+            # all engines side by side, built from the files they just wrote
+            python -m satta journey || echo "journey failed, the engines are unaffected"
             git add -A data/
             # commit on a new result, a new locked prediction or a new full
             # re-fetch; the first round after a code push also publishes the
             # recomputed dashboard
             if [ "$first" = 1 ] && [ "$EVENT" = "push" ]; then
               publish=1
-            elif git diff --cached --quiet -- data/results.csv data/predictions.jsonl data/sync_state.json data/pattern/predictions.jsonl data/engine5/predictions.jsonl; then
+            elif git diff --cached --quiet -- data/results.csv data/predictions.jsonl data/sync_state.json data/pattern/predictions.jsonl data/engine5/predictions.jsonl data/engine6/predictions.jsonl; then
               publish=0
             else
               publish=1
