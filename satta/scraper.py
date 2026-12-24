@@ -8,13 +8,16 @@ The parser does not depend on one site's exact HTML. It looks at every
   C. date + result    | 01-01-2026 | 45 |                   (list, one market)
 
 Values that are not a two-digit number ("XX", "--", blank) are skipped.
-Several sources are merged by majority vote, ties go to the higher priority.
+Several sources are merged by majority vote, and new results are checked before they are
+used (voting.py).
 """
 
 from __future__ import annotations
 
 import calendar
 import datetime as dt
+import hashlib
+import json
 import logging
 import os
 import re
@@ -25,6 +28,7 @@ import requests
 from bs4 import BeautifulSoup
 
 from . import config, storage
+from .voting import Checks, drop_phantoms, merge
 
 log = logging.getLogger("satta.scraper")
 
@@ -277,6 +281,18 @@ def _dump_html(src_id: str, html: str) -> None:
         (d / f"{src_id}.html").write_text(html, encoding="utf-8")
 
 
+def _pages(src: dict, start: dt.date, end: dt.date):
+    """(year, month or None, market or None, url) of every page of a source for [start, end]."""
+    if src["kind"] == "monthly":
+        for y, m in _months_between(start, end):
+            yield y, m, src.get("market"), src["url"].format(year=y, mm=f"{m:02d}", m=m, month_name=calendar.month_name[m])
+        return
+    names = src.get("markets") or {src.get("market"): src.get("market")}
+    for market, name in names.items():
+        for y in range(start.year, end.year + 1):
+            yield y, None, market, src["url"].format(year=y, name=name)
+
+
 def fetch_all(start: dt.date, end: dt.date, sources: list[dict] | None = None,
               session: requests.Session | None = None,
               now: dt.datetime | None = None) -> tuple[list[tuple], list[dict]]:
@@ -291,14 +307,7 @@ def fetch_all(start: dt.date, end: dt.date, sources: list[dict] | None = None,
         errors = 0
         missing = 0
         dropped = Counter()
-        pages = []
-        if src["kind"] == "monthly":
-            for y, m in _months_between(start, end):
-                pages.append(((y, m), src["url"].format(year=y, mm=f"{m:02d}", m=m,
-                                                         month_name=calendar.month_name[m])))
-        else:
-            pages = [((y, None), src["url"].format(year=y)) for y in range(start.year, end.year + 1)]
-        for (y, m), url in pages:
+        for y, m, market, url in _pages(src, start, end):
             html, state = _get(url, session)
             if html is None:
                 if state == "missing":
@@ -309,7 +318,7 @@ def fetch_all(start: dt.date, end: dt.date, sources: list[dict] | None = None,
                     break  # site down or blocked: don't hammer it
                 continue
             _dump_html(src["id"], html)
-            found = [(mk, d, v) for mk, d, v in parse_html(html, year=y, month=m, market=src.get("market"))
+            found = [(mk, d, v) for mk, d, v in parse_html(html, year=y, month=m, market=market)
                      if start <= d <= end and d.year == y and (m is None or d.month == m)]
             found, drop = sanitize(found, now)
             dropped.update(drop)
@@ -346,48 +355,13 @@ def agreement(triples: list[tuple]) -> list[dict]:
     return out
 
 
-def merge(existing: list[dict], triples: list[tuple], fetched_at: str,
-          pending: dict | None = None, recent_from: dt.date | None = None) -> tuple[list[dict], list[dict], int]:
-    """Majority vote per (market, date). Returns (rows, conflicts, n_changed).
-
-    With `pending`, a new or changed value dated on/after `recent_from` that only one
-    source shows is held back until the next fetch shows the same value again (sites
-    sometimes show a wrong number for a few minutes after the result time, e.g.
-    Ghaziabad 28 Sep 2026 read 48 at 21:34 and 03 from 22:18). Two agreeing sources
-    are accepted at once. `pending` is updated in place.
-    """
-    votes: dict[tuple[str, str], list[tuple[int, int, str]]] = defaultdict(list)
-    for sid, prio, mk, d, v in triples:
-        votes[(mk, d.isoformat())].append((v, prio, sid))
-    rows = {(r["market"], r["date"]): dict(r) for r in existing}
-    conflicts = []
-    changed = 0
-    for key, vs in votes.items():
-        counts = Counter(v for v, _, _ in vs)
-        best_n = max(counts.values())
-        tied = {v for v, c in counts.items() if c == best_n}
-        winner = min((p, v) for v, p, _ in vs if v in tied)[1]
-        if len(counts) > 1:
-            conflicts.append({"market": key[0], "date": key[1],
-                              "values": {sid: v for v, _, sid in vs}, "chosen": winner})
-        old = rows.get(key)
-        pkey = "|".join(key)
-        if old is None or int(old["value"]) != winner:
-            support = sorted({sid for v, _, sid in vs if v == winner})
-            if (pending is not None and recent_from is not None and key[1] >= recent_from.isoformat()
-                    and len(support) < 2 and (pending.get(pkey) or {}).get("value") != winner):
-                pending[pkey] = {"value": winner, "source": "+".join(support), "first_seen": fetched_at}
-                continue  # wait for the next fetch to show the same value
-            changed += 1
-            rows[key] = {"market": key[0], "date": key[1], "value": winner,
-                         "source": "+".join(support), "fetched_at": fetched_at}
-        if pending is not None:
-            pending.pop(pkey, None)
-    return list(rows.values()), conflicts, changed
-
-
-# results of the last CONFIRM_DAYS days need a second sighting before they are used
+# results of the last CONFIRM_DAYS days are checked (voting.Checks) before they are used
 CONFIRM_DAYS = 2
+
+
+def _sources_key() -> str:
+    """Changes when a source is added, removed or gets another address."""
+    return hashlib.sha256(json.dumps(config.load_sources(), sort_keys=True).encode()).hexdigest()[:12]
 
 
 def sync(now: dt.datetime | None = None, full: bool = False) -> dict:
@@ -402,10 +376,12 @@ def sync(now: dt.datetime | None = None, full: bool = False) -> dict:
     stale = (state.get("history_start") != config.HISTORY_START.isoformat() or not last_full
              or now - dt.datetime.fromisoformat(last_full) > dt.timedelta(hours=24))
     gaps = any(per_market[m] < expected for m in config.MARKET_KEYS)
-    if full or not existing or (gaps and stale):
-        # first run, a longer history was asked for, or gaps (retried once a day)
+    sources_key = _sources_key()
+    if full or not existing or (gaps and stale) or state.get("sources") != sources_key:
+        # first run, a longer history was asked for, gaps (retried once a day), or new sources
+        # (their vote also checks the results stored so far)
         start = config.HISTORY_START
-        state.update(history_start=config.HISTORY_START.isoformat(),
+        state.update(history_start=config.HISTORY_START.isoformat(), sources=sources_key,
                      last_full=now.isoformat(timespec="seconds"))
         storage.save_sync_state(state)
     else:
@@ -417,9 +393,16 @@ def sync(now: dt.datetime | None = None, full: bool = False) -> dict:
     recent_from = today - dt.timedelta(days=CONFIRM_DAYS)
     before = state.get("pending") or {}
     pending = {k: v for k, v in before.items() if k.split("|")[1] >= recent_from.isoformat()}
-    rows, conflicts, changed = merge(existing, triples, now.isoformat(timespec="seconds"),
-                                     pending=pending, recent_from=recent_from)
-    if changed:
+    rows, conflicts, _ = merge(existing, triples, now.isoformat(timespec="seconds"), pending=pending,
+                               recent_from=recent_from, checks=Checks(existing))
+    rows, phantoms = drop_phantoms(rows)
+    was, new = ({(r["market"], r["date"]): int(r["value"]) for r in x} for x in (existing, rows))
+    changed = sum(was.get(k) != new.get(k) for k in was.keys() | new.keys())
+    for r in phantoms:
+        if (r["market"], r["date"]) in was:
+            log.warning("dropped %s %s = %02d: the market is closed that day and no second site confirms it",
+                        r["market"], r["date"], int(r["value"]))
+    if rows != existing:
         storage.save_result_rows(rows)
     if pending != before:
         state["pending"] = pending
@@ -452,6 +435,6 @@ def import_csv(path: str) -> int:
                     if mk and v is not None:
                         triples.append(("import", 0, mk, d, v))
     rows, _, changed = merge(storage.load_result_rows(), triples,
-                             config.now_ist().isoformat(timespec="seconds"))
+                             config.now_ist().isoformat(timespec="seconds"), memory=False)
     storage.save_result_rows(rows)
     return changed

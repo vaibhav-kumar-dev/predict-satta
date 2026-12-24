@@ -52,10 +52,16 @@ MARKETS: dict[str, dict] = {
 MARKET_KEYS = list(MARKETS)
 PRIMARY_MARKET = "faridabad"
 
-# Public chart pages. "monthly" pages hold all four markets for one month,
-# "yearly" pages hold one market for a whole year (day rows x month columns).
-# The parser is layout-agnostic, so a new source usually needs only its URL.
-# Extra/overriding sources can be put in data/sources.json (same shape).
+# Public chart pages. "monthly" pages hold all four markets for one month, "yearly" pages
+# hold one market for a whole year (day rows x month columns); "markets" gives each market's
+# name in that site's URLs. The parser is layout-agnostic, so a new source usually needs only
+# its URL (tools/probe_sources.py finds and checks them). Sites with the same "group" copy
+# from one place (satta-company and satta-xpress have the very same wrong numbers), so
+# together they count as one vote. "fills_late": the site reuses last year's page, so a cell
+# not updated yet shows last year's number; its vote can only confirm another site's. Do not
+# add sattacom's Ghaziabad page: it shows another market (7 of 346 days match).
+# Extra/overriding sources can be put in data/sources.json (same shape; "market" instead of
+# "markets" for a page of one market).
 DEFAULT_SOURCES: list[dict] = [
     {
         "id": "satta-king-fast",
@@ -66,28 +72,36 @@ DEFAULT_SOURCES: list[dict] = [
     {
         "id": "satta-company",
         "kind": "yearly",
-        "market": "faridabad",
-        "url": "https://satta-company.com/faridabad-chart-{year}.php",
+        "markets": {"faridabad": "faridabad", "disawar": "desawar", "ghaziabad": "ghaziabad", "gali": "gali"},
+        "url": "https://satta-company.com/{name}-chart-{year}.php",
         "priority": 2,
+        "group": "company-xpress",
     },
     {
         "id": "sattacom",
         "kind": "yearly",
-        "market": "faridabad",
-        "url": "https://www.sattacom.in/satta-king-record-chart-faridabad-{year}.php",
+        "markets": {"faridabad": "faridabad", "disawar": "desawar", "gali": "gali"},
+        "url": "https://www.sattacom.in/satta-king-record-chart-{name}-{year}.php",
         "priority": 3,
+        "fills_late": True,
     },
     {
         "id": "satta-xpress",
         "kind": "yearly",
-        "market": "faridabad",
-        "url": "https://satta-xpress.com/faridabad-chart-{year}.php",
+        "markets": {"faridabad": "faridabad", "disawar": "desawar", "ghaziabad": "ghaziabad", "gali": "gali"},
+        "url": "https://satta-xpress.com/{name}-chart-{year}.php",
         "priority": 4,
+        "group": "company-xpress",
     },
 ]
 
 # Scheduler: how often the server re-checks for new results (minutes).
 CYCLE_MINUTES = int(os.environ.get("SATTA_CYCLE_MINUTES", "15"))
+
+# Latest lock: 20 min before the official result time. Sources show results 15-60 min after
+# it (Gali never before 00:15 for 23:30), and Gali must still get that evening's Ghaziabad,
+# which arrives ~22:23 (sometimes after midnight) - a 60 min margin cut it off at 22:30.
+LOCK_MARGIN = dt.timedelta(minutes=20)
 
 # Walk-forward replay starts after this many draws of a market.
 MIN_TRAIN = 30

@@ -34,35 +34,16 @@ from .engine.base import SeriesData, andar_bahar
 from .engine.ensemble import (DIGIT_K, SELECT_ETA, SHIFTS, Replay, candidate_label, digit_top,
                               postmortem, predict_next, rank_of, replay, score, selected, summarize,
                               top_list)
+from .holidays import DAY_KINDS, closed_kinds
 
 log = logging.getLogger("satta.service")
 _lock = threading.Lock()
 MIN_DATA = 10
 
 
-DAY_KINDS = {
-    "month_end": lambda d: (d + dt.timedelta(days=1)).day == 1,
-    "month_start": lambda d: d.day == 1,
-}
-
-
 def closed_days(sd: SeriesData) -> list[str]:
-    """Day kinds on which this market (almost) never has a result, learned from its history.
-
-    e.g. Faridabad/Ghaziabad/Gali close on the last day of the month and
-    Disawar's chart skips the 1st.
-    """
-    if sd.n < 30:
-        return []
-    have = set(sd.dates)
-    days = [sd.dates[0] + dt.timedelta(days=k) for k in range((sd.dates[-1] - sd.dates[0]).days + 1)]
-    out = []
-    for kind, test in DAY_KINDS.items():
-        cands = [d for d in days if test(d)]
-        missing = sum(1 for d in cands if d not in have)
-        if len(cands) >= 3 and missing >= 0.8 * len(cands):
-            out.append(kind)
-    return out
+    """Day kinds on which this market (almost) never has a result (see holidays.py)."""
+    return closed_kinds(sd.dates)
 
 
 def _code_hash() -> str:
@@ -642,10 +623,7 @@ def _analyse_market(table, market, preds, now, lock_new: bool, prev_selfbreak=No
     return payload, (new, rep)
 
 
-# Latest lock: 20 min before the official result time. Sources show results 15-60 min after
-# it (Gali never before 00:15 for 23:30), and Gali must still get that evening's Ghaziabad,
-# which arrives ~22:23 (sometimes after midnight) - a 60 min margin cut it off at 22:30.
-LOCK_MARGIN = dt.timedelta(minutes=20)
+LOCK_MARGIN = config.LOCK_MARGIN
 
 
 def closed_map(table: dict) -> dict[str, list[str]]:
