@@ -136,7 +136,7 @@ function renderFuture() {
   box.innerHTML = `<div class="card"><h2>Agle 7 din: Engine 6 ki future predictions</h2>
     <p class="muted small">Har market ka result aate hi uske agle 7 din ki nayi lists banti hain. Abhi sab dino ke paas ek hi jaankari hai, isliye lists milti-julti hain (rangeen dabbe = har din ki list me); naye result ke saath badlengi. Us din ki pakki list result se pehle LOCKED hogi, upar wale hisse me.</p>
     <div class="row pick">${markets.map((n) => `<button data-market="${esc(n.market)}" class="${n.market === mk ? "active" : ""}">${esc(n.name)}</button>`).join("")}
-      <span class="gap"></span>${[10, 25].map((k) => `<button data-size="${k}" class="${k === size ? "active" : ""}">Top-${k}</button>`).join("")}</div>
+      <span class="sizes">${[10, 25].map((k) => `<button data-size="${k}" class="${k === size ? "active" : ""}">Top-${k}</button>`).join("")}</span></div>
     <div class="week-grid">${lists.map(day).join("")}</div>
     <h3>Kitna bharosa? Jitna pehle bani, utni kamzor</h3>
     <div class="table-wrap"><table class="tight"><thead><tr><th>List kab bani</th>${["Test", "Live"].flatMap((x) => ["Top-10", "Top-25"].map((y) => `<th class="num">${x} <span class="nowrap">${y}</span></th>`)).join("")}</tr></thead>
